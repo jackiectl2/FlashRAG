@@ -714,34 +714,23 @@ class FLAREPipeline(BasicPipeline):
         self.look_ahead_steps = look_ahead_steps
         self.stop_sym = list("!@#$%^&*()\n\n)(*&^%$#@!")
 
-    def get_next_sentence(self, output, scores):
+    def _encode_sentence(self, sentence):
         tokenizer = self.generator.tokenizer
-        text_sentences = re.split(r"(?<=[^A-Z].[.?]) +", output)
         if isinstance(tokenizer, (PreTrainedTokenizer, PreTrainedTokenizerFast)):
-            token_id_sentences = [tokenizer.encode(s, add_special_tokens=False) for s in text_sentences]
-        else:
-            token_id_sentences = [tokenizer.encode(s, allowed_special="all") for s in text_sentences]
+            return tokenizer.encode(sentence, add_special_tokens=False)
+        return tokenizer.encode(sentence, allowed_special="all")
 
-        output_ids = tokenizer.encode(output, add_special_tokens=False)
-
-        # assert sum([len(s) for s in token_id_sentences]) == len(
-        #    output_ids), "token id sentences length not equal to output ids length"
-
-        first_sent_ids = token_id_sentences[0]
-        first_sent_score = scores[: len(first_sent_ids)]
-
-        return text_sentences[0], first_sent_score
+    def get_next_sentence(self, output, scores):
+        first_sentence = re.split(r"(?<=[^A-Z].[.?]) +", output, maxsplit=1)[0]
+        first_sent_ids = self._encode_sentence(first_sentence)
+        return first_sentence, scores[: len(first_sent_ids)]
 
     def judge_sent_confidence(self, sent, sent_score):
         judge_result = all([score > self.threshold for score in sent_score])
         new_query = None
         if not judge_result:
             tokenizer = self.generator.tokenizer
-            if isinstance(tokenizer, (PreTrainedTokenizer, PreTrainedTokenizerFast)):
-                sent_ids = tokenizer.encode(sent, add_special_tokens=False)
-            else:
-                sent_ids = tokenizer.encode(sent, allowed_special="all")
-            # assert len(sent_ids) == len(sent_score)
+            sent_ids = self._encode_sentence(sent)
             new_query_ids = [i for i, score in zip(sent_ids, sent_score) if score > self.threshold]
             new_query = tokenizer.decode(new_query_ids)
             if len(new_query) == 0:
